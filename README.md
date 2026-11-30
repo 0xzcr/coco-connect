@@ -11,20 +11,13 @@ No server, no account. Whoever pairs first hosts the room; it lives as long as t
 
 ## How it fits together
 
-The folders in `src/` match the parts of the [room board diagram](https://claude.ai/artifact/XtYEzENPrjU59uNZoKNpFu):
+![coco-connect architecture: laptop 1 hosts the room on Claude Code and laptop 2 joins on Codex. On each laptop the agent session uses coco's MCP tools, which keep the member state; the member state writes the room file the hooks read, and syncs over an encrypted WebSocket between the host's and the member's state sync. Code itself moves through the git remote.](docs/architecture.png)
 
-```
- Ana's laptop                                                     Ben's laptop
- ┌──────────────────────────────┐                                 ┌──────────────────────────────┐
- │ Claude Code session          │ ────────── git remote ────────► │ Claude Code session          │
- │   ▲ hooks/    ▼ mcp-tools/   │                                 │   ▲ hooks/    ▼ mcp-tools/   │
- │   member-state/              │ ◄═ state-sync/ (encrypted WS) ═► │   member-state/              │
- └──────────────────────────────┘                                 └──────────────────────────────┘
-```
+The folders in `src/` match the parts of the diagram:
 
 | Folder | What it does |
 |---|---|
-| `src/mcp-tools/` | The tools Claude calls: `pair`, `join`, `announce`, `finish`, `share_note`, `ask_room`, `status`, `leave` |
+| `src/mcp-tools/` | The tools the agent calls: `pair`, `join`, `announce`, `finish`, `share_note`, `ask_room`, `status`, `leave` |
 | `src/hooks/` | Blocks edits to files a teammate is changing; passes room news into Claude's context |
 | `src/member-state/` | Your state (task, changed files, finished tasks, notes), teammates' copies, git, search, and the file the hooks read |
 | `src/state-sync/` | The pairing code, AES-256-GCM encryption, and the WebSocket host and member |
