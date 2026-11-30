@@ -4,13 +4,13 @@
     "name": "0xzcr"
   },
   "metadata": {
-    "description": "coco-connect: pair Claude Code sessions on the same Wi-Fi."
+    "description": "coco-connect: pair Claude Code and Codex sessions with a code."
   },
   "plugins": [
     {
       "name": "coco-connect",
       "source": "./",
-      "description": "Connect up to 4 Claude Code sessions on the same Wi-Fi with a pairing code."
+      "description": "Pair up to 8 Claude Code or Codex sessions with a code: shared tasks, notes and edit blocks."
     }
   ]
 }
