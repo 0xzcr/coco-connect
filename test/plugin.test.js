@@ -19,15 +19,23 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (file) => JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'));
 
 // Starts the bundled MCP server the way an agent does, and returns a way to call its tools.
-async function startServer({ env, cwd }) {
+// `onForm` answers the server's forms (elicitation) the way the user would; without it, the client
+// says it can't show forms.
+async function startServer({ env, cwd, onForm }) {
   const server = spawn(process.execPath, [path.join(root, 'dist', 'coco.mjs'), 'mcp'], {
     env: { ...env, COCO_DATA_DIR: dataDir },
     cwd,
     stdio: ['pipe', 'pipe', 'inherit'],
   });
   const responses = new Map();
+  const forms = [];
   readline.createInterface({ input: server.stdout }).on('line', (line) => {
     const message = JSON.parse(line);
+    if (message.method === 'elicitation/create') {
+      forms.push(message.params);
+      send({ id: message.id, result: onForm(message.params) });
+      return;
+    }
     responses.set(message.id, message);
   });
 
@@ -55,9 +63,10 @@ async function startServer({ env, cwd }) {
     await exited;
   }
 
-  await request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
+  const capabilities = onForm ? { elicitation: { form: {} } } : {};
+  await request('initialize', { protocolVersion: '2025-11-25', capabilities, clientInfo: { name: 'test', version: '1' } });
   send({ method: 'notifications/initialized' });
-  return { request, call, stop };
+  return { request, call, stop, forms };
 }
 
 test('dist/coco.mjs is up to date with the source (run npm run build)', async () => {
@@ -109,4 +118,31 @@ test('Codex: started outside the project, pair needs the project folder and open
 
   await server.call('leave', {});
   await server.stop();
+});
+
+test('pair with no size asks the user in a form: size, name and task', async () => {
+  const project = makeRepo('form');
+  const answers = { action: 'accept', content: { users: 3, name: 'ana', task: 'password reset' } };
+  const server = await startServer({ env: { ...process.env, CLAUDE_PROJECT_DIR: project }, onForm: () => answers });
+
+  const opened = await server.call('pair', {});
+  assert.match(opened.text, /Room open for 3 people/);
+  assert.equal(server.forms.length, 1);
+  assert.equal(server.forms[0].requestedSchema.properties.name.default, 'form', 'defaults to the git user name');
+  assert.match((await server.call('status', {})).text, /You are ana, hosting a room for 3/);
+
+  await server.call('leave', {});
+  await server.stop();
+});
+
+test('closing the form opens no room; an app without forms gets the defaults', async () => {
+  const closed = await startServer({ env: { ...process.env, CLAUDE_PROJECT_DIR: makeRepo('closed') }, onForm: () => ({ action: 'decline' }) });
+  assert.match((await closed.call('pair', {})).text, /closed the form/);
+  assert.match((await closed.call('status', {})).text, /Not in a room/);
+  await closed.stop();
+
+  const plain = await startServer({ env: { ...process.env, CLAUDE_PROJECT_DIR: makeRepo('plain') } });
+  assert.match((await plain.call('pair', {})).text, /Room open for 4 people/);
+  await plain.call('leave', {});
+  await plain.stop();
 });

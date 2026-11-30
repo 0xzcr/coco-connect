@@ -5,7 +5,7 @@
 // https://ts.sdk.modelcontextprotocol.io/v2/get-started/first-server.html (McpServer, registerTool)
 // https://ts.sdk.modelcontextprotocol.io/v2/serving/stdio.html (serveStdio)
 
-import { McpServer } from '@modelcontextprotocol/server';
+import { CLIENT_CAPABILITIES_META_KEY, McpServer, acceptedContent, inputRequired, inputResponse } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,15 +47,54 @@ function errorReply(error) {
   return { content: [{ type: 'text', text: error.message }], isError: true };
 }
 
-// Runs a tool's work and turns a thrown error into an error result Claude can read.
+// Runs a tool's work and turns a thrown error into an error result the agent can read. Work
+// returns text, or a whole result (like a form for the user).
 function tool(work) {
-  return async (args) => {
+  return async (args, ctx) => {
     try {
-      return reply(await work(args));
+      const result = await work(args, ctx);
+      return typeof result === 'string' ? reply(result) : result;
     } catch (error) {
       return errorReply(error);
     }
   };
+}
+
+// ---- The room form ----
+//
+// When the agent opens a room without saying how big, pair asks the user in a form, drawn by the
+// agent's own app (MCP elicitation). inputRequired() is the SDK's one way to ask on both protocol
+// eras: a 2026 client shows the form and calls pair again with the answers; for a 2025 client the
+// SDK sends the form itself and calls pair again.
+// https://ts.sdk.modelcontextprotocol.io/v2/ (inputRequired, acceptedContent, inputResponse)
+
+// The answers, checked: they come from the client.
+const ROOM_ANSWERS = z.object({
+  users: z.number().int().min(2).max(LIMITS.members),
+  name: z.string().max(40).optional(),
+  task: z.string().max(LIMITS.task).optional(),
+});
+
+function roomForm(defaultName) {
+  return inputRequired.elicit({
+    message: 'Open a coco room',
+    requestedSchema: {
+      type: 'object',
+      properties: {
+        users: { type: 'integer', title: 'How many people, you included?', minimum: 2, maximum: LIMITS.members, default: 4 },
+        name: { type: 'string', title: 'Your name in the room', default: defaultName },
+        task: { type: 'string', title: 'What are you working on? (optional, shared with the room)' },
+      },
+      required: ['users'],
+    },
+  });
+}
+
+// Whether the agent's app can show the user a form. A 2026 client says so with each request; a
+// 2025 client once, when it connects.
+function canAskUser(server, ctx) {
+  const capabilities = ctx.mcpReq.envelope?.[CLIENT_CAPABILITIES_META_KEY] ?? server.server.getClientCapabilities();
+  return Boolean(capabilities?.elicitation);
 }
 
 // "4 min ago"
@@ -103,16 +142,34 @@ function registerTools(server, session) {
   server.registerTool(
     'pair',
     {
-      description: 'Open a coco room that teammates can join from Claude Code or Codex. Returns a code and this machine\'s address to read out to them.',
+      description: "Open a coco room that teammates can join from Claude Code or Codex. Returns a code and this machine's address to read out to them. Leave users out unless the user said how many people: coco then asks them in a short form.",
       inputSchema: z.object({
-        users: z.number().int().min(2).max(LIMITS.members).optional().describe('How many people the room holds, you included. Defaults to 4.'),
+        users: z.number().int().min(2).max(LIMITS.members).optional().describe('How many people the room holds, you included. Leave it out to ask the user.'),
         name: z.string().optional().describe('How teammates see you. Defaults to your git user name.'),
+        task: z.string().optional().describe('What you are working on, announced to the room.'),
         project: PROJECT,
       }),
     },
-    tool(async ({ users, name, project }) => {
+    tool(async ({ users, name, task, project }, ctx) => {
       useProject(session, project);
-      const { code, port, addresses } = await session.room.pair(name, users);
+      let answers = { users, name, task };
+      if (users === undefined) {
+        const answer = inputResponse(ctx.mcpReq.inputResponses, 'room');
+        if (answer.kind === 'missing' && canAskUser(server, ctx)) {
+          return inputRequired({ inputRequests: { room: roomForm(name ?? session.room.me.name) } });
+        }
+        if (answer.kind === 'elicit' && answer.action !== 'accept') {
+          return 'The user closed the form without opening a room.';
+        }
+        // The form's answers, or the defaults when the app can't show forms.
+        const given = acceptedContent(ctx.mcpReq.inputResponses, 'room', ROOM_ANSWERS);
+        answers = { users: given?.users ?? 4, name: given?.name || name, task: given?.task || task };
+      }
+
+      const { code, port, addresses } = await session.room.pair(answers.name, answers.users);
+      if (answers.task) {
+        session.room.announce(answers.task);
+      }
       const where = addresses.length === 0 ? `port ${port} (no network address found)` : addresses.map((address) => `${address}:${port}`).join(' or ');
       return `Room open for ${session.room.size} people, you included. Tell your teammates:\n  code: ${code}\n  host: ${where}\nThe room stays open until you leave or this session ends.`;
     }),

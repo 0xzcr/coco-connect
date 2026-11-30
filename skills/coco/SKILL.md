@@ -10,9 +10,10 @@ Up to 8 sessions share one room, Claude Code and Codex in any mix. Tools: `pair`
 
 ## Starting or joining
 
-- **Host:** call `pair` (pass `users` when the user says how many people, them included; the
-  default is 4). Show the user the code and the host address exactly as returned, and tell them to
-  read both out to their teammates.
+- **Host:** call `pair`. Pass `users` only when the user said how many people (them included);
+  otherwise leave it out and coco asks them in a short form (size, name, task), so don't ask these
+  yourself. Show the user the code and the host address exactly as returned, and tell them to read
+  both out to their teammates.
 - **In Codex,** also pass `project`, the absolute path of the folder you're working in, to `pair`
   and `join`. Claude Code can leave it out.
 - **Teammate:** call `join` with the host address and the code the user gives you. "Wrong code"

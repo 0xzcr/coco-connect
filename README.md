@@ -59,9 +59,10 @@ clashing edits or pass on room news.
 
 Just ask Claude.
 
-- **Host:** `/coco-room --users 2` (in Codex: `$coco-room --users 2`), or just "start a coco room
-  for 2 people". `--users` counts everyone, you included: 2 to 8, default 4. The agent shows a code
-  like `K7QM-2XWD-9FTR` and an address like `192.168.1.20:7778`. Read both out.
+- **Host:** just say "open a room". A short form pops up in Claude Code or Codex: how many people
+  (2 to 8, you included), your name in the room, and what you're working on. To skip the form, say
+  the size: `/coco-room --users 2` (in Codex: `$coco-room --users 2`). The agent shows a code like
+  `K7QM-2XWD-9FTR` and an address like `192.168.1.20:7778`. Read both out.
 - **Everyone else:** "join coco code K7QM-2XWD-9FTR at 192.168.1.20".
 - Then work as usual. Agents search the room before exploring, share notes when they learn
   something others will need, and hear when a teammate starts or stops changing files.
