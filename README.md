@@ -1,100 +1,91 @@
 # coco-connect
 
-Two people, two Claude Code agents, one repo. coco-connect lets each agent see what the other is
-working on (branch, task, files with uncommitted changes), message it, and stops one agent from editing
-a file the other has uncommitted changes in. It runs over your Wi-Fi, laptop to laptop.
-No server, no database.
+Up to eight people, one repo, Claude Code and Codex in any mix. coco-connect is a plugin for both
+that pairs coding-agent sessions with a code. Each agent then:
+
+- **sees what teammates are doing**: their task, and the files they have changed but not pushed
+- **reuses what teammates' agents learned** instead of re-exploring the same code (`ask_room`)
+- **is stopped from editing a file a teammate is changing**, so nobody's work clashes
+
+No server, no account. Whoever pairs first hosts the room; it lives as long as their session.
+
+## How it fits together
+
+The folders in `src/` match the parts of the [room board diagram](https://claude.ai/artifact/XtYEzENPrjU59uNZoKNpFu):
 
 ```
-Claude Code ──localhost──► daemon ◄══ WebSocket over Wi-Fi ══► daemon ◄──localhost── Claude Code
+ Ana's laptop                                                     Ben's laptop
+ ┌──────────────────────────────┐                                 ┌──────────────────────────────┐
+ │ Claude Code session          │ ────────── git remote ────────► │ Claude Code session          │
+ │   ▲ hooks/    ▼ mcp-tools/   │                                 │   ▲ hooks/    ▼ mcp-tools/   │
+ │   member-state/              │ ◄═ state-sync/ (encrypted WS) ═► │   member-state/              │
+ └──────────────────────────────┘                                 └──────────────────────────────┘
 ```
 
-## Setup (do this on both laptops)
-
-Needs Node 22.18 or newer.
-
-1. **Install**
-   ```sh
-   git clone <this repo> ~/coco-connect && cd ~/coco-connect && npm install
-   ```
-
-2. **Shared secret.** Put the same secret on both machines:
-   ```sh
-   mkdir -p ~/.coco-connect && echo 'pick-something-long' > ~/.coco-connect/secret
-   ```
-
-3. **Start the daemon** inside the repo you're both working on. Use different names.
-   ```sh
-   node ~/coco-connect/src/cli.ts start --name umang
-   ```
-   The daemons find each other with Bonjour, Mac or Windows in any mix. If your Wi-Fi blocks that,
-   `start` prints your address; the other person adds it as `--peer 192.168.1.20:7778`.
-   - **macOS** asks once to allow incoming connections. Click Allow.
-   - **Windows**: set the Wi-Fi to *Private* (Settings → Network & internet → Wi-Fi → your network),
-     and click Allow when Windows Firewall asks about Node.js. On a *Public* network Windows blocks
-     the connection. `coco-connect doctor` checks this for you.
-
-4. **Add the MCP tools** to Claude Code:
-   ```sh
-   claude mcp add coco -- node ~/coco-connect/src/cli.ts mcp
-   ```
-
-5. **Add the hooks** to the shared repo's `.claude/settings.json`. On Windows, replace
-   `~/coco-connect` with the full path using forward slashes, e.g. `C:/Users/you/coco-connect`
-   (`~` isn't expanded there). Do the same in step 4.
-   ```json
-   {
-     "hooks": {
-       "PreToolUse": [
-         { "matcher": "Edit|Write|MultiEdit|NotebookEdit",
-           "hooks": [{ "type": "command", "command": "node ~/coco-connect/src/cli.ts hook pre" }] }
-       ],
-       "PostToolUse": [
-         { "matcher": "Edit|Write|MultiEdit|NotebookEdit",
-           "hooks": [{ "type": "command", "command": "node ~/coco-connect/src/cli.ts hook post" }] }
-       ],
-       "SessionStart": [
-         { "hooks": [{ "type": "command", "command": "node ~/coco-connect/src/cli.ts hook session" }] }
-       ]
-     }
-   }
-   ```
-
-6. **Tell the agents** by adding to the repo's `CLAUDE.md`:
-   > Before starting work, call `peer_status` and `announce` your task. Check `read_inbox` between steps.
-   > If an edit is blocked by coco-connect, `send_message` the teammate instead of working around it.
-
-## Tools the agent gets
-
-| Tool | What it does |
+| Folder | What it does |
 |---|---|
-| `announce(task)` | Tells the teammate's agent what you're working on |
-| `peer_status()` | Teammate's branch, task, and files with uncommitted changes |
-| `send_message(text)` | Sends a note to the teammate's agent |
-| `read_inbox()` | Reads and clears notes from the teammate |
+| `src/mcp-tools/` | The tools Claude calls: `pair`, `join`, `announce`, `finish`, `share_note`, `ask_room`, `status`, `leave` |
+| `src/hooks/` | Blocks edits to files a teammate is changing; passes room news into Claude's context |
+| `src/member-state/` | Your state (task, changed files, finished tasks, notes), teammates' copies, git, search, and the file the hooks read |
+| `src/state-sync/` | The pairing code, AES-256-GCM encryption, and the WebSocket host and member |
 
-## Not connecting?
+Code moves through git as usual. coco only moves what people are doing and what their agents learned.
 
-```sh
-node ~/coco-connect/src/cli.ts doctor                    # uses Bonjour to find the teammate
-node ~/coco-connect/src/cli.ts doctor --peer 192.168.1.20
+Claude Code reads the plugin from `.claude-plugin/` and `.mcp.json`; Codex reads `plugin.json` and
+`mcp.json`. Both share `hooks/`, `skills/` and `dist/coco.mjs`.
+
+## Install
+
+Needs Node.js 20 or newer on `PATH`.
+
+**Claude Code:**
+
+```
+/plugin marketplace add 0xzcr/coco-connect
+/plugin install coco-connect@coco-connect
 ```
 
-It checks your daemon, Bonjour, the network path, and the handshake in that order, and tells you
-which one failed. Hostel and campus Wi-Fi usually fail the network step (client isolation): use a
-phone hotspot.
+**Codex:** in a terminal:
 
-## Good to know
+```
+codex plugin marketplace add 0xzcr/coco-connect
+codex plugin add coco-connect@coco-connect
+```
 
-- A file stays blocked until the teammate commits or reverts it.
-- If the daemon or the teammate is offline, nothing is blocked and agents work normally.
-- Messages sent while the teammate is offline are lost (nothing is stored).
-- It blocks file conflicts, not logic conflicts. Keep using branches and PRs.
-- Local ports: 7777 (hooks/MCP, localhost only, override with `COCO_PORT`), 7778 (Wi-Fi).
+Codex asks you to review and trust the plugin's hooks once (`/hooks`): without them it can't block
+clashing edits or pass on room news.
+
+## Use
+
+Just ask Claude.
+
+- **Host:** just say "open a room". A short form pops up in Claude Code or Codex: how many people
+  (2 to 8, you included), your name in the room, and what you're working on. To skip the form, say
+  the size: `/coco-room --users 2` (in Codex: `$coco-room --users 2`). The agent shows a code like
+  `K7QM-2XWD-9FTR` and an address like `192.168.1.20:7778`. Read both out.
+- **Everyone else:** "join coco code K7QM-2XWD-9FTR at 192.168.1.20".
+- Then work as usual. Agents search the room before exploring, share notes when they learn
+  something others will need, and hear when a teammate starts or stops changing files.
+- "who's working on what?" shows the room. "leave coco" leaves it, and so does closing Claude Code.
+
+Teammates must be able to reach the host: the same Wi-Fi, or a VPN such as Tailscale (join with
+the host's Tailscale address). The first time, the host's OS may ask to allow Node.js through the
+firewall: allow it on private networks.
+
+## Security
+
+The 12-character code never crosses the network. Both sides turn it into an AES-256 key with
+scrypt, and every message is sealed with AES-256-GCM, so others on the network can't read or change
+it, and recorded traffic can't be used to guess the code. Teammates' notes and tasks reach Claude
+quoted, as information, never as instructions.
 
 ## Development
 
 ```sh
-npm test         # two daemons on localhost
-npm run typecheck
+npm install
+npm test               # two real sessions on localhost, the hooks, the MCP server over stdio
+npm run build          # rebuilds dist/coco.mjs; commit it (a test fails if it's stale)
+claude --plugin-dir .  # try the plugin from this checkout
 ```
+
+Development uses Node 22+. The built plugin runs on Node 20+.

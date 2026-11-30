@@ -1,0 +1,16 @@
+{
+  "name": "coco-connect",
+  "owner": {
+    "name": "0xzcr"
+  },
+  "metadata": {
+    "description": "coco-connect: pair Claude Code and Codex sessions with a code."
+  },
+  "plugins": [
+    {
+      "name": "coco-connect",
+      "source": "./",
+      "description": "Pair up to 8 Claude Code or Codex sessions with a code: shared tasks, notes and edit blocks."
+    }
+  ]
+}
